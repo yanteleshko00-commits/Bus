@@ -8,7 +8,13 @@ const HOST = "0.0.0.0";
 const indexPath = path.join(__dirname, "index.html");
 
 const server = http.createServer((req, res) => {
-  const pathname = new URL(req.url, `http://${req.headers.host || "localhost"}`).pathname;
+  let pathname;
+  try {
+    pathname = new URL(req.url, "http://localhost").pathname;
+  } catch {
+    res.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" });
+    return res.end("Bad Request");
+  }
 
   if (pathname === "/favicon.ico") {
     res.writeHead(204);

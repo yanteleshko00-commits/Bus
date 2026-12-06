@@ -150,30 +150,59 @@ $("copyStatus").textContent=ok?"Расчёт скопирован.":"Не уда
 }
 });
 
-$("routeBtn").addEventListener("click",async()=>{
+const routeBtn=$("routeBtn"), routeStatus=$("routeStatus");
+let pendingRoute;
+for(const id of ["from","to","km"]){
+$(id).addEventListener("input",()=>{
+if(pendingRoute){
+pendingRoute.abort();
+pendingRoute=undefined;
+routeBtn.disabled=false;
+}
+routeStatus.textContent="";
+});
+}
+
+routeBtn.addEventListener("click",async()=>{
 const from=$("from").value.trim(),to=$("to").value.trim();
-const status=$("routeStatus");
+const status=routeStatus;
 if(!from||!to){status.textContent="Введи оба пункта маршрута.";return}
+const request=new AbortController();
+pendingRoute=request;
+routeBtn.disabled=true;
+const timeout=setTimeout(()=>request.abort(),15000);
 status.textContent="Ищу адреса…";
 try{
 async function geocode(q){
-const response=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(q));
+const response=await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q="+encodeURIComponent(q),{signal:request.signal});
 if(!response.ok)throw Error("Ошибка поиска адреса");
 const data=await response.json();
 if(!data.length)throw Error("Адрес не найден: "+q);
 return data[0];
 }
 const a=await geocode(from),b=await geocode(to);
+if(pendingRoute!==request)return;
 status.textContent="Строю маршрут…";
-const response=await fetch("https://router.project-osrm.org/route/v1/driving/"+a.lon+","+a.lat+";"+b.lon+","+b.lat+"?overview=false");
+const response=await fetch("https://router.project-osrm.org/route/v1/driving/"+a.lon+","+a.lat+";"+b.lon+","+b.lat+"?overview=false",{signal:request.signal});
 if(!response.ok)throw Error("Ошибка построения маршрута");
 const data=await response.json();
-if(data.code!=="Ok"||!data.routes||!data.routes.length)throw Error("Маршрут не найден");
-$("km").value=Math.round(data.routes[0].distance/100)/10;
+const distance=data.routes?.[0]?.distance;
+if(data.code!=="Ok"||!Number.isFinite(distance)||distance<0)throw Error("Маршрут не найден");
+if(pendingRoute!==request)return;
+$("km").value=Math.round(distance/100)/10;
 calculate();
 status.textContent="Расстояние обновлено. Проверь его перед использованием.";
 }catch(e){
-status.textContent="Не удалось построить маршрут. "+e.message+" Введи расстояние вручную.";
+if(pendingRoute===request){
+const reason=request.signal.aborted?"Сервис не ответил вовремя.":e.message;
+status.textContent="Не удалось построить маршрут. "+reason+" Введи расстояние вручную.";
+}
+}finally{
+clearTimeout(timeout);
+if(pendingRoute===request){
+pendingRoute=undefined;
+routeBtn.disabled=false;
+}
 }
 });
 calculate();
